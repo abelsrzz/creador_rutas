@@ -392,7 +392,9 @@ export default function RouteMap({
       : marks.map((m) => m.at);
     if (fit && shown.length)
       map.current!.fitBounds(L.latLngBounds(shown.map(at)), {
-        padding: [28, 28],
+        // The note goes over the top of a route that can be dragged.
+        paddingTopLeft: [28, directed && lines.length ? 72 : 28],
+        paddingBottomRight: [28, 28],
         maxZoom: 16,
       });
     // Only when the caller asks for it, not on every redraw.

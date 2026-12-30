@@ -28,7 +28,20 @@
   background: var(--accent);
   color: var(--accent-ink);
 }
+.bar > div {
+  display: flex;
+  align-items: center;
+}
+.bar a {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 10px;
+  color: var(--ink);
+}
 .bar button {
+  white-space: nowrap;
   min-height: 44px;
   padding-inline: 12px;
   border: 0;
@@ -552,9 +565,48 @@ dialog :is(ul, ol):not(.my-routes) {
 }
 
 /* On a phone the map stays above while the options go by. */
+/* Only on a phone, where the map is small. */
+.route-expand {
+  position: absolute;
+  z-index: 5;
+  bottom: 12px;
+  left: 12px;
+  display: none;
+  gap: 8px;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 0;
+  box-shadow: var(--float);
+}
+.route-frame:has(.route-motion) ~ .route-expand,
+.route-motion ~ .route-expand {
+  left: 64px;
+}
+.stage[data-wide="true"] {
+  position: fixed;
+  z-index: 60;
+  inset: 0;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right)
+    env(safe-area-inset-bottom) env(safe-area-inset-left);
+  background: var(--surface);
+}
+.stage[data-wide="true"] .map-area {
+  flex: 1;
+  height: auto;
+}
+.stage[data-wide="true"] .route-expand {
+  display: flex;
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+html:has(.stage[data-wide="true"]) {
+  overflow: hidden;
+}
 @media (max-width: 860px) {
   html {
-    scroll-padding: calc(36dvh + 110px) 0 96px;
+    scroll-padding: 16px 0 96px;
   }
   .app {
     display: block;
@@ -563,15 +615,28 @@ dialog :is(ul, ol):not(.my-routes) {
   .bar {
     padding: 8px 8px 8px 16px;
   }
-  .stage {
-    position: sticky;
-    z-index: 4;
-    top: 0;
+  .route-expand {
+    display: flex;
   }
+  /* Small to choose, since the options are what matters; big to look at the route. */
   .map-area {
     flex: none;
-    height: 36dvh;
-    min-height: 230px;
+    height: 26dvh;
+    min-height: 180px;
+  }
+  .stage[data-showing="true"] .map-area {
+    height: 46dvh;
+    min-height: 280px;
+  }
+  .stage[data-showing="false"] .altitude {
+    display: none;
+  }
+  /* It only takes room from the options once it can be used. */
+  .go[data-ready="false"] {
+    position: static;
+  }
+  .route-map .leaflet-control-attribution {
+    font-size: 10px;
   }
   .altitude {
     padding: 6px 16px 0;
@@ -612,7 +677,6 @@ dialog :is(ul, ol):not(.my-routes) {
   html {
     scroll-padding-top: 0;
   }
-  .stage,
   .go {
     position: static;
   }

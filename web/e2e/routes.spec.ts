@@ -59,9 +59,12 @@ test("creates a loop and downloads it as GPX, having refused", async ({
   const asked = await engine(page);
   await page.goto("/");
   await page.getByRole("button", { name: "Rechazar" }).click();
+  await expect(
+    page.getByRole("link", { name: "Código en GitHub" }),
+  ).toHaveAttribute("href", "https://github.com/abelsrzz/creador_rutas");
   const create = page.getByRole("button", { name: "Crear ruta" });
   await expect(create).toBeDisabled();
-  await map(page).click({ position: { x: 150, y: 150 } });
+  await map(page).click({ position: { x: 150, y: 100 } });
   await create.click();
   await expect(page.locator(".route-line")).toHaveCount(2);
   expect(asked[0]).toMatchObject({ sport: "run", shape: "loop", km: 10 });
@@ -117,7 +120,7 @@ test("who accepts keeps the routes in the browser, and can take it back", async 
   await page.goto("/");
   await page.getByRole("button", { name: "Aceptar" }).click();
   await page.getByRole("radio", { name: "Ida y vuelta" }).check();
-  await map(page).click({ position: { x: 150, y: 150 } });
+  await map(page).click({ position: { x: 150, y: 100 } });
   await page.getByLabel(/^Distancia/).fill("12");
   await page.getByRole("button", { name: "Crear ruta" }).click();
   await page.getByLabel("Nombre de la ruta").fill("La del río");
@@ -169,7 +172,7 @@ test("the ground is only asked where it is in doubt", async ({ page }) => {
   await page.getByRole("button", { name: "Rechazar" }).click();
   await page.getByRole("radio", { name: "Caminar" }).check();
   await page.getByRole("radio", { name: "Tierra" }).check();
-  await map(page).click({ position: { x: 150, y: 150 } });
+  await map(page).click({ position: { x: 150, y: 100 } });
   await page.getByRole("button", { name: "Crear ruta" }).click();
   await expect(page.getByRole("radio", { name: /9,9 km/ })).toBeVisible();
   expect(asked[0]).toMatchObject({ sport: "walk", ground: "dirt" });
@@ -210,7 +213,7 @@ for (const colorScheme of ["light", "dark"] as const)
     await page.goto("/");
     await check("cookies");
     await page.getByRole("button", { name: "Aceptar" }).click();
-    await map(page).click({ position: { x: 150, y: 150 } });
+    await map(page).click({ position: { x: 150, y: 100 } });
     await check("options");
     // All of it with the keyboard.
     await page.getByRole("radio", { name: "Correr" }).focus();
@@ -253,7 +256,7 @@ test("a stretch is dragged elsewhere, or not", async ({ page }) => {
   });
   await page.goto("/");
   await page.getByRole("button", { name: "Rechazar" }).click();
-  await map(page).click({ position: { x: 150, y: 200 } });
+  await map(page).click({ position: { x: 150, y: 100 } });
   await page.getByRole("button", { name: "Crear ruta" }).click();
   await expect(page.getByText("Arrastra la línea")).toBeVisible();
   await map(page).scrollIntoViewIfNeeded();
@@ -319,4 +322,69 @@ test("an unknown address is told in words", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("combobox", { name: "Salida" }).fill("zzzz");
   await expect(page.getByText("No aparece")).toBeVisible();
+});
+
+test("a figure for the climb is asked, and told when there is none", async ({
+  page,
+}) => {
+  const asked = await engine(page);
+  await page.goto("/");
+  await page.getByRole("button", { name: "Rechazar" }).click();
+  await map(page).click({ position: { x: 150, y: 100 } });
+  await page.getByRole("radio", { name: "Custom" }).check();
+  const create = page.getByRole("button", { name: "Crear ruta" });
+  await expect(create).toBeDisabled();
+  await expect(page.getByText("Faltan los metros de desnivel.")).toBeVisible();
+  await page.getByLabel("Metros de desnivel").fill("140");
+  await create.click();
+  await expect(page.getByRole("radio", { name: /9,9 km/ })).toBeVisible();
+  expect(asked[0]).toMatchObject({ hills: "custom", ascent: 140 });
+  await expect(page.getByText("Ninguna llega a sumar")).toHaveCount(0);
+  await page.getByRole("button", { name: "Cambiar opciones" }).click();
+  await page.getByLabel("Metros de desnivel").fill("900");
+  await create.click();
+  await expect(page.getByText("Ninguna llega a sumar D+ 900 m")).toBeVisible();
+  await page.getByRole("button", { name: "Cambiar opciones" }).click();
+  await page.getByRole("radio", { name: "Libre" }).check();
+  await create.click();
+  await expect
+    .poll(() => asked[2])
+    .toMatchObject({ hills: "any", ascent: null });
+});
+
+test("on a phone the map takes the whole screen and comes back", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 664 });
+  await engine(page);
+  await page.goto("/");
+  await page.getByRole("button", { name: "Rechazar" }).click();
+  // What has to be filled in is there without scrolling.
+  await expect(page.getByLabel(/^Distancia/)).toBeInViewport({ ratio: 1 });
+  await page.getByRole("button", { name: "Ampliar mapa" }).click();
+  await expect(
+    page.getByText("Toca el mapa para marcar la salida."),
+  ).toBeVisible();
+  const done = page.getByRole("button", { name: "Listo" });
+  // Nothing of the page is left over the map.
+  expect(
+    await page.evaluate(() =>
+      [20, 330, 640].every(
+        (y) => !!document.elementFromPoint(195, y)?.closest("[data-wide=true]"),
+      ),
+    ),
+  ).toBe(true);
+  await map(page).click({ position: { x: 190, y: 400 } });
+  await done.click();
+  await expect(done).toHaveCount(0);
+  await expect(page.getByRole("combobox", { name: "Salida" })).toHaveValue(
+    "Punto del mapa",
+  );
+  await page.getByRole("button", { name: "Crear ruta" }).click();
+  await expect(page.locator(".route-flow")).toHaveCount(1);
+  await page.getByRole("button", { name: "Ampliar mapa" }).click();
+  await expect(page.getByText("Arrastra la línea")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(done).toHaveCount(0);
+  await expect(page.getByRole("radio", { name: /9,9 km/ })).toBeInViewport();
 });

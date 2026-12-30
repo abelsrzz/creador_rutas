@@ -34,6 +34,8 @@ Kind = Literal['main', 'minor', 'quiet', 'dirt', 'green']
 MAIN = {f'{k}{s}' for k in ('motorway', 'trunk', 'primary', 'secondary') for s in ('', '_link')}
 FIRM = {'asphalt', 'paved', 'concrete', 'paving_stones', 'sett', 'cobblestone', 'metal'}
 ROUNDS, TOLERANCE = 4, .03
+PROFILE = {'custom': 'any'}  # the engine cannot aim at a figure
+NEAR = .05  # of the metres up asked for
 SMALL_TURN, REACH = 300, 100  # m
 LOOK_BACK = 100  # points: a made-up track with thousands of points in a few metres must not hold the server
 RIPPLE = 10  # m, as the engine does
@@ -72,7 +74,8 @@ class Stop(Point):
 class Request(Strict):
     sport: Sport
     avoid: bool = True
-    hills: Literal['any', 'flat', 'steep'] = 'any'
+    hills: Literal['any', 'flat', 'steep', 'custom'] = 'any'
+    ascent: int | None = Field(default=None, ge=1, le=10_000)  # m up in all, with custom hills
     ground: Literal['any', 'paved', 'dirt'] = 'any'
     shape: Literal['points', 'loop', 'out']  # out: from one place, there and back by the same way
     points: list[Stop] = Field(min_length=1, max_length=12)
@@ -83,6 +86,10 @@ class Request(Strict):
 
     @model_validator(mode='after')
     def complete(self):
+        if self.hills != 'custom':
+            self.ascent = None
+        elif self.ascent is None:
+            raise ValueError('Escribe los metros de desnivel.')
         if self.sport not in ('run', 'walk'):  # the others already say what they go on
             self.ground = 'any'
         if self.shape == 'loop' and (len(self.points) != 1 or self.km is None):
@@ -290,7 +297,7 @@ def covered(p):
 
 
 def ask(req, points, **extra):
-    data = {'lonlats': '|'.join(f'{p.lon:.6f},{p.lat:.6f}' for p in points), 'profile': f'{req.sport}-{int(req.avoid)}-{req.hills}-{req.ground}',
+    data = {'lonlats': '|'.join(f'{p.lon:.6f},{p.lat:.6f}' for p in points), 'profile': f'{req.sport}-{int(req.avoid)}-{PROFILE.get(req.hills, req.hills)}-{req.ground}',
             'alternativeidx': 0, 'format': 'geojson',
             'timode': 2, **extra}  # says the turns to take; the profile asks for them too
     left = req._until-time.monotonic()
@@ -354,6 +361,11 @@ def through(req, alternative):
     return option(*ask(req, req.points, alternativeidx=alternative), spots(req.points))
 
 
+def miss(o, req):
+    """How far it is from the metres up asked for. A few metres are nothing on a flat route."""
+    return abs(o['ascentM']-req.ascent)/max(100, req.ascent)
+
+
 def cost(o, req):
     """Own ordering: missing the distance, going back over the same way, cars, dirt on a road bike and tarmac without one."""
     off = abs(o['distanceM']-req.km*1000)/(req.km*1000) if req.km else 0
@@ -366,7 +378,7 @@ def cost(o, req):
     else:  # On a walk either will do; the rest go out for the dirt.
         ground = 0 if req.sport == 'walk' else firm/4
     # Metres climbed per km, which is what tells a hilly route from a flat one of another length.
-    climb = o['ascentM']/o['distanceM']*1000*{'any': 0, 'flat': 8, 'steep': -8}[req.hills]
+    climb = miss(o, req)*500 if req.hills == 'custom' else o['ascentM']/o['distanceM']*1000*{'any': 0, 'flat': 8, 'steep': -8}[req.hills]
     return off*300+o['repeatedPct']+cars+ground+climb
 
 
@@ -470,6 +482,26 @@ def place_at(found: Found):
     return at
 
 
+def to_a_side(req, direction):
+    if req.shape == 'loop':
+        return loop(req, direction)
+    return there_and_back(outward(req, direction))
+
+
+def closer(req, tried, step):
+    """More routes around those that climb most like what was asked, if none is near enough."""
+    good = [(o, side) for side, job in tried.items() if not job.exception() for o in [job.result()]]
+    good = sorted(((miss(o, req), side) for o, side in good if abs(o['distanceM']/req.km/1000-1) <= .15))[:4]
+    if not good or good[0][0] <= NEAR:
+        return []
+    other = req.model_copy(update={'hills': 'steep' if tried[good[0][1]].result()['ascentM'] < req.ascent else 'flat'})
+    jobs = [_pool.submit(to_a_side, *way) for _, side in good for way in ((req, int(side+step/2) % 360), (other, side))]
+    try:
+        return settle(jobs)
+    except HTTPException:
+        return []  # there are already some to show
+
+
 @router.post('/plan')
 def plan(req: Plan):
     req.start()
@@ -479,12 +511,18 @@ def plan(req: Plan):
             # The engine cannot look for climbs: more directions are tried and the best one is chosen.
             ways_out = 8 if req.hills == 'any' and req.shape == 'loop' else 12 if req.km > 50 else 16
             first, wide = (wind['from']-75, 150) if wind else (0, 360)
-            jobs = [_pool.submit(loop if req.shape == 'loop' else outward, req, (first+wide*i//ways_out+req.turn*11) % 360) for i in range(ways_out)]
+            sides = [int(first+wide*i/ways_out+req.turn*11) % 360 for i in range(ways_out)]
+            jobs = [_pool.submit(to_a_side, req, side) for side in sides]
         else:
-            jobs = [_pool.submit(through, req, i) for i in range(3 if req.hills == 'any' else 4)]
+            each = [req] if req.hills != 'custom' else [req.model_copy(update={'hills': h}) for h in ('any', 'flat', 'steep')]
+            jobs = [_pool.submit(through, one, i) for one in each for i in range(3 if req.hills == 'any' else 4)]
         found = settle(jobs)
-    if req.back:
+        if req.hills == 'custom' and req.shape != 'points' and req._until-time.monotonic() > BUDGET/2:
+            found += closer(req, dict(zip(sides, jobs)), wide/ways_out)
+    if req.shape == 'points' and req.back:
         found = [there_and_back(o) for o in found]
+    if req.hills == 'custom' and req.km:  # a short route is an easy way to climb little
+        found = [o for o in found if abs(o['distanceM']/req.km/1000-1) <= .15] or found
     # Point to point the engine already returns the best one first.
     ordered = req.shape != 'points' or req.hills != 'any'
     found = distinct(sorted(found, key=lambda o: cost(o, req)+(wind_cost(o, wind) if wind else 0)) if ordered else found)

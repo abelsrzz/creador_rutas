@@ -158,6 +158,29 @@ def test_hills_choose_the_profile_and_the_order(routes):
         assert min((low, high), key=lambda o: r.cost(o, r.Request(**request, hills=hills))) is best
 
 
+def test_a_figure_for_the_climb_is_looked_for_around_the_nearest(routes, monkeypatch):
+    c, sent = routes
+    request = {'sport': 'run', 'shape': 'loop', 'km': 10, 'points': [{'lat': 10, 'lon': 20}], 'hills': 'custom'}
+    assert c.post('/api/plan', json=request).status_code == 422
+    assert c.post('/api/plan', json=request | {'ascent': 0}).status_code == 422
+    tried = []
+
+    def loop(req, side):
+        tried.append((side, req.hills))
+        return {'distanceM': 10000, 'ascentM': side, 'shares': {'dirt': 100}, 'repeatedPct': 0,
+                'track': [[10, 20, 0], [10+side/1e4, 20, 0]], 'sections': [], 'turns': []}
+    monkeypatch.setattr(r, 'loop', loop)
+    assert c.post('/api/plan', json=request | {'ascent': 180}).json()['options'][0]['ascentM'] == 180 and len(tried) == 16
+    tried.clear()
+    assert c.post('/api/plan', json=request | {'ascent': 900}).status_code == 200  # there is none: the nearest ones
+    assert len(tried) == 24 and sum(hills == 'steep' for _, hills in tried) == 4
+    # Point to point, whatever each profile finds; the engine has none for a figure.
+    ways = {'sport': 'run', 'shape': 'points', 'points': [{'lat': 10, 'lon': 20}, {'lat': 10.01, 'lon': 20}], 'hills': 'custom', 'ascent': 90}
+    assert c.post('/api/plan', json=ways).status_code == 200
+    assert {d['profile'].split('-')[2] for _, d in sent} == {'any', 'flat', 'steep'}
+    assert r.Request(**ways | {'hills': 'any'}).ascent is None
+
+
 def test_there_and_back_is_the_same_way_in_reverse(routes):
     c, _ = routes
     request = {'sport': 'gravel', 'shape': 'points', 'points': [{'lat': 10, 'lon': 20}, {'lat': 10.01, 'lon': 20}]}

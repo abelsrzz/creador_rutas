@@ -3,9 +3,12 @@ import {
   IconArrowBackUp,
   IconArrowLeft,
   IconBookmark,
+  IconBrandGithub,
   IconBike,
   IconDownload,
   IconGrain,
+  IconMaximize,
+  IconCheck,
   IconMountain,
   IconRefresh,
   IconRoute,
@@ -15,7 +18,7 @@ import {
   IconTrekking,
   IconWalk,
 } from "@tabler/icons-react";
-import { ISSUES, api, fmt } from "./data";
+import { ISSUES, REPO, api, fmt } from "./data";
 import { download, gpx } from "./gpx";
 import { Choice } from "./Choice";
 import { Altitude } from "./Altitude";
@@ -33,7 +36,7 @@ export type Sport = "run" | "road" | "mtb" | "gravel" | "hike" | "walk";
 type Kind = "green" | "dirt" | "quiet" | "minor" | "main";
 /** `out`: from one place, there and back by the same way. */
 type Shape = "points" | "loop" | "out";
-type Hills = "any" | "flat" | "steep";
+type Hills = "any" | "flat" | "steep" | "custom";
 type Ground = "any" | "paved" | "dirt";
 type Option = {
   distanceM: number;
@@ -53,6 +56,8 @@ export type Request = {
   km: number | null;
   back?: boolean;
   hills?: Hills;
+  /** Metres up in all, with custom hills. */
+  ascent?: number | null;
   ground?: Ground;
 };
 const sports = [
@@ -77,6 +82,7 @@ const climbs = [
   { id: "any", name: "Libre" },
   { id: "flat", name: "Mínimo" },
   { id: "steep", name: "Máximo" },
+  { id: "custom", name: "Custom" },
 ] as const;
 /** The other sports already say what they go on. */
 const asksGround = (sport: Sport) => sport === "run" || sport === "walk";
@@ -173,6 +179,7 @@ export function App() {
     [avoid, setAvoid] = useState(true),
     [back, setBack] = useState(false),
     [hills, setHills] = useState<Hills>("any"),
+    [ascent, setAscent] = useState(""),
     [ground, setGround] = useState<Ground>("any"),
     [km, setKm] = useState("10"),
     [stops, setStops] = useState<Stop[]>(() => [newStop()]);
@@ -183,6 +190,10 @@ export function App() {
     [name, setName] = useState("");
   /** Back in the options with a proposal still on the map. */
   const [editing, setEditing] = useState(false),
+    /** On a phone the map can take the whole screen. */
+    [wide, setWide] = useState(false),
+    /** Metres up asked for, when no proposal comes near. */
+    [none, setNone] = useState(0),
     /** The place of the altitude profile being looked at. */
     [spot, setSpot] = useState<Place | null>(null),
     [dialog, setDialog] = useState<"" | "mine" | "gpx" | "privacy">("");
@@ -228,7 +239,9 @@ export function App() {
     [stops, option, spot],
   );
   const ready =
-    !!stops[0].at && (single ? +km >= 1 : !!stops[stops.length - 1].at);
+    !!stops[0].at &&
+    (single ? +km >= 1 : !!stops[stops.length - 1].at) &&
+    (hills !== "custom" || +ascent >= 1);
 
   /** Which request is the last one: answers to earlier ones are dropped. */
   const work = useRef(0);
@@ -322,6 +335,7 @@ export function App() {
       km: single ? +km : null,
       back: shape === "out" || (!single && back),
       hills,
+      ascent: hills === "custom" ? +ascent : null,
       ground: asksGround(sport) ? ground : "any",
     };
     const mine = ++work.current;
@@ -338,6 +352,16 @@ export function App() {
       setOptions(found.options);
       setEditing(false);
       setWind(found.wind);
+      setNone(
+        request.ascent &&
+          found.options.every(
+            (o) =>
+              Math.abs(o.ascentM - request.ascent!) >
+              Math.max(20, request.ascent! * 0.15),
+          )
+          ? request.ascent
+          : 0,
+      );
       setChosen(0);
       setSavedId("");
       setKept(false);
@@ -359,6 +383,22 @@ export function App() {
     heading.current?.focus({ preventScroll: true });
     if (matchMedia("(max-width: 860px)").matches) scrollTo({ top: 0 });
   }, [showing]);
+  // The map changes its size with these: the route is framed once it has the new one.
+  const drawn = useRef(false);
+  useEffect(() => {
+    if (!drawn.current) {
+      drawn.current = true;
+      return;
+    }
+    const later = setTimeout(() => setFit({}), 60);
+    return () => clearTimeout(later);
+  }, [wide, showing]);
+  useEffect(() => {
+    if (!wide) return;
+    const close = (e: KeyboardEvent) => e.key === "Escape" && setWide(false);
+    addEventListener("keydown", close);
+    return () => removeEventListener("keydown", close);
+  }, [wide]);
   const replace = (draft: Draft) => {
     setBendError("");
     setKept(false);
@@ -419,6 +459,8 @@ export function App() {
     setAvoid(request.avoid);
     setBack(request.shape === "points" && !!request.back);
     setHills(request.hills ?? "any");
+    setAscent(String(request.ascent ?? ""));
+    setNone(0);
     setGround(request.ground ?? "any");
     if (request.km) setKm(String(request.km));
     setDepart("");
@@ -463,16 +505,6 @@ export function App() {
           Volver a las rutas sin cambiar nada
         </button>
       )}
-      <Choice
-        legend="Deporte"
-        options={sports}
-        value={sport}
-        columns={3}
-        onChange={(id) => {
-          setSport(id);
-          changed();
-        }}
-      />
       <Choice
         legend="Tipo de recorrido"
         hint={about[shape]}
@@ -528,6 +560,16 @@ export function App() {
         </label>
       )}
       <Choice
+        legend="Deporte"
+        options={sports}
+        value={sport}
+        columns={3}
+        onChange={(id) => {
+          setSport(id);
+          changed();
+        }}
+      />
+      <Choice
         legend="Desnivel positivo (D+)"
         options={climbs}
         value={hills}
@@ -536,6 +578,25 @@ export function App() {
           changed();
         }}
       />
+      {hills === "custom" && (
+        <label className="field inline">
+          Metros de desnivel
+          <input
+            type="number"
+            inputMode="numeric"
+            min={1}
+            max={10000}
+            step={1}
+            required
+            value={ascent}
+            onChange={(e) => {
+              setAscent(e.target.value);
+              changed();
+            }}
+          />
+          <span className="hint">m</span>
+        </label>
+      )}
       {asksGround(sport) && (
         <Choice
           legend="Superficie"
@@ -600,7 +661,7 @@ export function App() {
           />
         </label>
       )}
-      <div className="go">
+      <div className="go" data-ready={ready}>
         {failure}
         <button
           className="primary"
@@ -614,9 +675,11 @@ export function App() {
           <p className="hint" id="missing">
             {!stops[0].at
               ? "Falta el punto de salida."
-              : single
+              : single && !(+km >= 1)
                 ? "La distancia mínima es 1 km."
-                : "Falta el punto de llegada."}
+                : !single && !stops[stops.length - 1].at
+                  ? "Falta el punto de llegada."
+                  : "Faltan los metros de desnivel."}
           </p>
         )}
         {busy === "plan" && (
@@ -662,6 +725,12 @@ export function App() {
           </label>
         ))}
       </div>
+      {none > 0 && (
+        <p className="hint">
+          Ninguna llega a sumar D+ {fmt(none)} m: estas son las más cercanas.
+          Prueba con otra distancia u otra salida.
+        </p>
+      )}
       {option.repeatedPct >= 5 && !(shape === "out" || back) && (
         <p className="hint">
           Pasa dos veces por el {fmt(option.repeatedPct)} % del camino.
@@ -753,17 +822,33 @@ export function App() {
   );
   return (
     <div className="app">
-      <header className="bar">
+      <header className="bar" inert={wide}>
         <h1>
           <IconRoute aria-hidden="true" />
           Creador de rutas
         </h1>
-        <button type="button" onClick={() => setDialog("mine")}>
-          <IconBookmark size={18} aria-hidden="true" />
-          Mis rutas{mine.length > 0 && ` (${mine.length})`}
-        </button>
+        <div>
+          <button type="button" onClick={() => setDialog("mine")}>
+            <IconBookmark size={18} aria-hidden="true" />
+            Mis rutas{mine.length > 0 && ` (${mine.length})`}
+          </button>
+          <a
+            href={REPO}
+            target="_blank"
+            rel="noreferrer"
+            title="Código en GitHub"
+            aria-label="Código en GitHub"
+          >
+            <IconBrandGithub size={22} aria-hidden="true" />
+          </a>
+        </div>
       </header>
-      <section className="stage" aria-label="Mapa">
+      <section
+        className="stage"
+        aria-label="Mapa"
+        data-wide={wide}
+        data-showing={showing}
+      >
         <div className="map-area">
           <RouteMap
             label="Mapa de la ruta"
@@ -775,6 +860,28 @@ export function App() {
             onMove={move}
             onBend={bend}
           />
+          <button
+            type="button"
+            className="route-expand"
+            aria-label={wide ? "Listo" : "Ampliar mapa"}
+            onClick={() => setWide(!wide)}
+          >
+            {wide ? (
+              <IconCheck size={20} aria-hidden="true" />
+            ) : (
+              <IconMaximize size={20} aria-hidden="true" />
+            )}
+            {wide ? "Listo" : !showing && "Ampliar"}
+          </button>
+          {wide && !showing && (
+            <div className="map-note">
+              <p>
+                {single
+                  ? "Toca el mapa para marcar la salida."
+                  : "Toca el mapa para marcar los puntos."}
+              </p>
+            </div>
+          )}
           {option && !editing && (
             <div className="map-note" data-error={!!bendError}>
               <p role="status">
@@ -783,7 +890,7 @@ export function App() {
                   : bendError ||
                     (option.before
                       ? "Ruta cambiada."
-                      : "Arrastra la línea hasta el camino que prefieras.")}
+                      : "Arrastra la línea para cambiarla.")}
               </p>
               {option.before && busy !== "bend" && (
                 <button
@@ -810,7 +917,7 @@ export function App() {
           />
         )}
       </section>
-      <main className="panel">
+      <main className="panel" inert={wide}>
         {option && !editing ? result : setup}
         <footer>
           <button

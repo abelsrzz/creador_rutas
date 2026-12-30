@@ -1,6 +1,6 @@
 # Creador de rutas
 
-Web pública, sin cuentas, para crear rutas a pie o en bici lejos del tráfico y descargarlas en GPX. Para correr, caminar, senderismo, carretera, gravel y montaña. Circulares de N km, de ida y vuelta o de A a B con paradas; con más o menos desnivel; saliendo contra el viento; y arrastrando el trazado para llevarlo por otro camino.
+Web pública, sin cuentas, para crear rutas a pie o en bici lejos del tráfico y descargarlas en GPX. Para correr, caminar, senderismo, carretera, gravel y montaña. Circulares de N km, de ida y vuelta o de A a B con paradas; con más o menos desnivel, o cerca de una cifra; saliendo contra el viento; y arrastrando el trazado para llevarlo por otro camino.
 
 El GPX sirve para cualquier reloj, ciclocomputador o app. En Garmin Connect (web): Entrenamiento y planificación, Recorridos, Importar.
 

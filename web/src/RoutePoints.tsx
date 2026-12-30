@@ -102,7 +102,13 @@ export function PlaceField({
         enterKeyHint="search"
         maxLength={120}
         value={text ?? stop.name}
-        onFocus={(e) => e.target.select()}
+        onFocus={(e) => {
+          const field = e.target;
+          field.select();
+          // Room for the suggestions once the phone shows its keyboard.
+          if (matchMedia("(pointer: coarse)").matches)
+            setTimeout(() => field.scrollIntoView({ block: "start" }), 300);
+        }}
         onChange={(e) => setText(e.target.value)}
         onBlur={() => setText(null)}
         onKeyDown={(e) => {

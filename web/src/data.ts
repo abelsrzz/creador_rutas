@@ -1,5 +1,5 @@
-export const ISSUES =
-  "https://github.com/abelsrzz/creador_rutas/issues/new/choose";
+export const REPO = "https://github.com/abelsrzz/creador_rutas",
+  ISSUES = `${REPO}/issues/new/choose`;
 export const fmt = (value: number, decimals = 0) =>
   value.toLocaleString("es-ES", {
     minimumFractionDigits: decimals,

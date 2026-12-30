@@ -1,0 +1,14 @@
+name: Una mejora
+description: Algo que echas en falta
+labels: [enhancement]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: Qué te gustaría poder hacer
+      description: Cuenta para qué lo usarías; ayuda más que la solución concreta.
+    validations: { required: true }
+  - type: textarea
+    id: now
+    attributes:
+      label: Cómo lo resuelves ahora

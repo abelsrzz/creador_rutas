@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Fallo de seguridad
+    url: https://github.com/abelsrzz/creador_rutas/security/advisories/new
+    about: Cuéntalo aquí en privado, no en una issue pública.
+  - name: Falta un camino o está mal en el mapa
+    url: https://www.openstreetmap.org/fixthemap
+    about: Los caminos salen de OpenStreetMap. Corregirlo allí lo arregla para todo el mundo.

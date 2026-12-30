@@ -1,0 +1,38 @@
+#!/bin/bash
+# Installed by hand on the server as /usr/local/sbin/creador-rutas-deploy and run by a timer (docs in README.md).
+# The server looks for new versions: GitHub holds no key to it. `main` only moves when the whole suite passes.
+# It is not updated by a deploy. compose.yaml and brouter/ decide what the containers can touch: changing them is manual.
+set -Eeuo pipefail
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin GIT_TERMINAL_PROMPT=0
+cd "${RUTAS_ROOT:-/opt/creador_rutas}"
+exec 9>.git/deploy.lock
+flock -n 9 || exit 0
+git fetch -q origin main
+OLD=$(git rev-parse HEAD) NEW=$(git rev-parse origin/main)
+# A version that could not be deployed is not tried again every two minutes.
+if [ "$NEW" = "$OLD" ] || [ "$NEW" = "$(cat .git/deploy.refused 2>/dev/null)" ]; then exit 0; fi
+refuse() { echo "$NEW" > .git/deploy.refused; echo "No se despliega ${NEW:0:7}: $1"; exit 1; }
+git merge-base --is-ancestor "$OLD" "$NEW" || refuse 'main ha retrocedido.'
+git diff --quiet HEAD || refuse 'el servidor tiene cambios hechos a mano.'
+MANUAL=$(git diff --name-only "$OLD" "$NEW" -- compose.yaml brouter)
+[ -z "$MANUAL" ] || refuse "se despliega a mano: $MANUAL"
+
+BEFORE=$(sed -n 's/^RELEASE=//p' .env) TAG=${NEW:0:7}
+use() { sed -i "s/^RELEASE=.*/RELEASE=$1/" .env; docker compose up -d --no-build --wait --wait-timeout 90 web app 2>&1 | tail -1; }
+back() {
+  trap - ERR
+  git reset -q --keep "$OLD"
+  use "$BEFORE" || true
+  refuse "no arranca; sigue $BEFORE."
+}
+trap back ERR
+git merge -q --ff-only "$NEW"
+RELEASE=$TAG docker compose build -q web app
+use "$TAG"
+trap - ERR
+echo "Desplegada $TAG"
+
+# Keeps the last five versions.
+for image in creador-rutas-web creador-rutas-app; do
+  docker image ls "$image" --format '{{.Tag}}' | tail -n +6 | grep -vxF -e "$TAG" -e "$BEFORE" | xargs -r -I{} docker image rm "$image:{}" > /dev/null || true
+done

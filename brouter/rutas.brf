@@ -1,0 +1,137 @@
+# Routing profile for BRouter 1.7, one template for the six sports.
+# profiles.sh writes a file per sport, traffic, hills and ground option (run-1-any-any.brf, road-0-flat-any.brf...): BRouter caches
+# request parameters by a checksum that can mix two combinations up, so none are used.
+# A cost factor reads as "quiet km accepted to skip one km of this": 1.0 is the best way there is.
+
+---context:global
+
+assign sport = @SPORT@   # 0 running, 1 road, 2 mountain bike, 3 gravel, 4 hiking, 5 walking
+assign avoid = @AVOID@   # 1 goes round the roads with cars, 0 takes them when they are shorter
+
+assign onfoot = or equal sport 0 or equal sport 4 equal sport 5
+assign validForBikes = not onfoot
+assign validForFoot  = onfoot
+assign considerTurnRestrictions = not onfoot
+
+assign hills = @HILLS@   # 0 as they come, 1 as few as possible, 2 welcome
+
+assign firmness = @GROUND@   # 0 whatever comes, 1 rather paved, 2 rather dirt
+
+assign downhillcost   = if equal hills 2 then 0 else 40
+assign downhillcutoff = 1.5
+assign uphillcost     = if equal hills 1 then 90 else 0
+assign uphillcutoff   = 1.5
+
+assign turnInstructionMode = 1   # tells the turns to take; the request also has to ask for them
+assign processUnusedTags   = false
+
+---context:way
+
+assign run  = onfoot   # anyone on foot
+assign hike = equal sport 4
+assign walk = equal sport 5
+assign road = equal sport 1
+assign gravel = equal sport 3
+assign hard = equal avoid 1
+
+assign turncost = if junction=roundabout then 0 else 40
+assign initialclassifier = 0
+assign initialcost = 0
+
+assign mainroad = highway=trunk|trunk_link|primary|primary_link|secondary|secondary_link
+assign loose    = surface=unpaved|gravel|ground|dirt|grass|compacted|sand|fine_gravel|pebblestone|earth|mud|clay|rock|stone
+assign firm     = or surface=asphalt|paved|concrete|paving_stones|sett|cobblestone|metal ( and surface= tracktype=grade1 )
+
+assign closed = access=private|no|military
+assign footok = if foot= then not closed else not foot=no|private
+assign bikeok = if bicycle= then ( if vehicle= then not closed else not vehicle=no|private ) else not bicycle=no|private|dismount
+# Pushing the bike along a stretch open to walkers is a last resort.
+assign accesspenalty = if run then ( if footok then 0 else 10000 )
+                       else if bikeok then 0 else if footok then 8 else 10000
+
+assign wrongway = if reversedirection=yes then or oneway=yes|true|1 junction=roundabout else oneway=-1
+assign onewaypenalty = if or run or oneway:bicycle=no ( not wrongway ) then 0
+                       else if or mainroad junction=roundabout then 100 else 8
+
+# Estimate that comes with the BRouter map: how much traffic such a road is likely to carry.
+assign trafficpenalty = if not hard then 0
+                   else if estimated_traffic_class=3 then 0.3
+                   else if estimated_traffic_class=4 then 1
+                   else if estimated_traffic_class=5 then 2
+                   else if estimated_traffic_class=6|7 then 3 else 0
+
+# Holes and technical ground. A mountain bike takes nearly anything.
+assign rough = if hike then
+                 ( if smoothness=impassable then 3 else 0 )
+               else if walk then
+                 ( if smoothness=very_bad|horrible|very_horrible|impassable then 6
+                   else if tracktype=grade5 then 2
+                   else if or smoothness=bad tracktype=grade4 then 0.6 else 0 )
+               else if run then
+                 ( if smoothness=horrible|very_horrible|impassable then 5
+                   else if smoothness=very_bad then 2
+                   else if tracktype=grade5 then 0.8
+                   else if or smoothness=bad tracktype=grade4 then 0.2 else 0 )
+               else if road then
+                 ( if smoothness=bad|very_bad|horrible|very_horrible|impassable then 10
+                   else if surface=cobblestone|sett then 1 else 0 )
+               else if gravel then
+                 ( if smoothness=horrible|very_horrible|impassable then 10
+                   else if smoothness=very_bad then 3
+                   else if or tracktype=grade5 surface=sand|mud then 2
+                   else if tracktype=grade4 then 0.4 else 0 )
+               else if smoothness=impassable then 10 else 0
+# Hiking stops where hands or ropes are needed; a walk, before any mountain path.
+assign technical = if hike then
+                ( if sac_scale=alpine_hiking|demanding_alpine_hiking|difficult_alpine_hiking then 20
+                  else if sac_scale=demanding_mountain_hiking then 2
+                  else if trail_visibility=no|horrible then 2 else 0 )
+              else if and walk sac_scale=mountain_hiking then 5
+              else if sac_scale=demanding_mountain_hiking|alpine_hiking|demanding_alpine_hiking|difficult_alpine_hiking then 10
+              else if and run mtb:scale=3|4|5|6 then 3
+              else if and gravel mtb:scale=1|2|3|4|5|6 then 5 else 0
+
+# Ways with a hiking route on them are signed and looked after.
+assign signed = or route_hiking_iwn=yes or route_hiking_nwn=yes or route_hiking_rwn=yes or route_hiking_lwn=yes or route_foot_nwn=yes route_foot_lwn=yes
+assign unsigned = if and hike not signed then 0.4 else 0
+
+assign unpavedway = or loose and ( highway=track|path|bridleway ) not firm
+assign wrongground = if equal firmness 1 then ( if unpavedway then 3 else 0 )
+                else if equal firmness 2 then ( if unpavedway then 0 else 1.2 ) else 0
+
+assign ground =
+  if      highway=trunk|trunk_link         then ( if hard then 14 else if road then 1.5 else 3 )
+  else if highway=primary|primary_link     then ( if hard then 9  else if road then 1.2 else 2.5 )
+  else if highway=secondary|secondary_link then ( if hard then 5  else if road then 1.1 else 2 )
+  else if highway=tertiary|tertiary_link   then ( if road then ( if hard then 1.5 else 1.0 ) else if gravel then ( if hard then 2.2 else 1.4 ) else if hard then 3 else 1.8 )
+  # Greenways and bike paths have no cars: on foot or by mountain bike, nothing is better.
+  else if and highway=cycleway not road then 1.0
+  else if highway=unclassified|residential|living_street|service|road|pedestrian|cycleway then
+    ( if loose then ( if road then 12 else 1.0 )
+      else if road then ( if highway=unclassified|cycleway then 1.0 else 1.2 )
+      else if gravel then 1.3 else 1.6 )
+  else if and hike highway=track then 1.2
+  else if and walk highway=footway|pedestrian|path then ( if highway=path then 1.2 else 1.0 )
+  else if highway=track then
+    ( if road then ( if firm then 1.2 else 15 ) else if firm then 1.3 else 1.0 )
+  else if highway=path|footway|bridleway then
+    ( if road then ( if firm then 3 else 30 )
+      # A narrow path is only good for gravel when the map says it is firm or compacted.
+      else if gravel then ( if or firm surface=compacted|fine_gravel|gravel then 1.3 else 3 )
+      else if hike then 1.0 else if run then 1.1 else if highway=footway then 1.8 else 1.0 )
+  else if highway=steps then ( if hike then 1.5 else if run then 4 else 40 )
+  else 10000
+
+assign costfactor =
+  if or highway= or highway=motorway|motorway_link motorroad=yes then 10000
+  else min 9999 add ground add rough add technical add trafficpenalty add unsigned add wrongground add accesspenalty onewaypenalty
+
+---context:node
+
+assign closed = access=private|no
+assign footok = if foot= then not closed else not foot=no|private
+assign bikeok = if bicycle= then ( if vehicle= then not closed else not vehicle=no|private ) else not bicycle=no|private
+assign initialcost =
+  if onfoot then ( if footok then 0 else 1000000 )
+  else if bikeok then ( if barrier=|bollard|cattle_grid|entrance then 0 else 60 )
+  else if footok then 300 else 1000000

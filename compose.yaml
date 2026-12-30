@@ -1,0 +1,68 @@
+name: creador-rutas
+
+x-hardened: &hardened
+  restart: unless-stopped
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  pids_limit: 128
+  labels:
+    com.centurylinklabs.watchtower.enable: "false"
+  logging:
+    driver: json-file
+    options: { max-size: 10m, max-file: "3" }
+
+services:
+  # The only published port. It answers to the proxy alone (nginx/nginx.conf).
+  web:
+    <<: *hardened
+    image: creador-rutas-web:${RELEASE:-local}
+    build: { context: ., target: nginx, args: { CONTACT: "${CONTACT:-}" } }
+    environment: { DOMAIN: "${DOMAIN:-localhost}", PROXY_IP: "${PROXY_IP:-127.0.0.1}" }
+    ports: ["${BIND_IP:-127.0.0.1}:18087:8080"]
+    networks: [edge, inner]
+    tmpfs: ["/tmp:size=64m,mode=1777", "/tmp/conf:size=1m,mode=1777"]
+    mem_limit: 128m
+    cpus: 0.5
+    depends_on:
+      app: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8081/health"]
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      start_interval: 1s
+
+  app:
+    <<: *hardened
+    image: creador-rutas-app:${RELEASE:-local}
+    build: { context: ., target: app }
+    volumes: ["./segments:/segments:ro"]
+    networks: [inner, engine, out]
+    tmpfs: ["/tmp:size=16m,mode=1777"]
+    mem_limit: 512m
+    cpus: 1
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      start_interval: 1s
+
+  # Route engine: only the app reaches it, and it reaches nothing.
+  brouter:
+    <<: *hardened
+    image: creador-rutas-brouter:1.7.11
+    build: ./brouter
+    volumes: ["./segments:/segments:ro"]
+    networks: [engine]
+    tmpfs: ["/tmp:size=16m,mode=1777"]
+    mem_limit: 1g
+    cpus: 3
+    cpu_shares: 256  # the other services of the machine go first
+
+networks:
+  edge: {}
+  out: {}  # geocoder and weather
+  inner: { internal: true }
+  engine: { internal: true }

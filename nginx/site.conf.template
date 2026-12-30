@@ -1,0 +1,137 @@
+# ${DOMAIN} and ${PROXY_IP} come from .env.
+server_tokens off;
+default_type application/octet-stream;
+log_format main '$remote_addr [$time_iso8601] "$request_method $uri" $status $body_bytes_sent $request_time';
+access_log /dev/stdout main;
+client_body_temp_path /tmp/body;
+proxy_temp_path /tmp/proxy;
+fastcgi_temp_path /tmp/fastcgi;
+uwsgi_temp_path /tmp/uwsgi;
+scgi_temp_path /tmp/scgi;
+
+# The visitor: the last address of X-Forwarded-For that is neither our proxy nor Cloudflare. What a visitor
+# writes in that header comes before it, so it does not count. https://www.cloudflare.com/ips/
+real_ip_header X-Forwarded-For;
+real_ip_recursive on;
+set_real_ip_from ${PROXY_IP};
+set_real_ip_from 173.245.48.0/20;
+set_real_ip_from 103.21.244.0/22;
+set_real_ip_from 103.22.200.0/22;
+set_real_ip_from 103.31.4.0/22;
+set_real_ip_from 141.101.64.0/18;
+set_real_ip_from 108.162.192.0/18;
+set_real_ip_from 190.93.240.0/20;
+set_real_ip_from 188.114.96.0/20;
+set_real_ip_from 197.234.240.0/22;
+set_real_ip_from 198.41.128.0/17;
+set_real_ip_from 162.158.0.0/15;
+set_real_ip_from 104.16.0.0/13;
+set_real_ip_from 104.24.0.0/14;
+set_real_ip_from 172.64.0.0/13;
+set_real_ip_from 131.0.72.0/22;
+set_real_ip_from 2400:cb00::/32;
+set_real_ip_from 2606:4700::/32;
+set_real_ip_from 2803:f800::/32;
+set_real_ip_from 2405:b500::/32;
+set_real_ip_from 2405:8100::/32;
+set_real_ip_from 2a06:98c0::/29;
+set_real_ip_from 2c0f:f248::/32;
+
+# Who is really connected, whatever the headers say.
+geo $realip_remote_addr $from_proxy {
+  default 0;
+  ${PROXY_IP} 1;
+}
+# One IPv6 customer has at least a whole /64.
+map $remote_addr $who {
+  default $remote_addr;
+  "~^(?<net>[0-9a-f]+:[0-9a-f]+:[0-9a-f]+:[0-9a-f]+):" $net;
+}
+limit_req_status 429;
+limit_conn_status 429;
+limit_req_zone $who zone=pages:5m rate=20r/s;
+limit_req_zone $who zone=api:5m rate=1r/s;
+limit_req_zone $who zone=calc:5m rate=12r/m;
+limit_req_zone $server_name zone=search:1m rate=10r/s;
+limit_conn_zone $who zone=mine:5m;
+limit_conn_zone $server_name zone=everyone:1m;
+
+client_max_body_size 8k;
+client_body_timeout 10s;
+client_header_timeout 10s;
+send_timeout 15s;
+keepalive_timeout 20s;
+large_client_header_buffers 4 8k;
+sendfile on;
+gzip on;
+gzip_types text/css application/javascript application/json image/svg+xml;
+gzip_min_length 1024;
+
+# Only for the healthcheck of the container.
+server {
+  listen 127.0.0.1:8081;
+  access_log off;
+  location = /health { default_type text/plain; return 200 "ok\n"; }
+}
+server {
+  listen 8080 default_server;
+  return 444;
+}
+server {
+  listen 8080;
+  server_name ${DOMAIN};
+  root /srv/web;
+  if ($from_proxy = 0) { return 444; }
+
+  add_header Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data: https://www.ign.es; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'" always;
+  add_header X-Content-Type-Options nosniff always;
+  add_header X-Frame-Options DENY always;
+  add_header Referrer-Policy no-referrer always;
+  add_header Permissions-Policy "geolocation=(self), camera=(), microphone=(), payment=(), usb=()" always;
+  add_header Cross-Origin-Opener-Policy same-origin always;
+  add_header Cross-Origin-Resource-Policy same-origin always;
+  add_header Cache-Control $cache always;
+
+  error_page 429 = @many;
+  error_page 502 504 = @down;
+  location @many { default_type application/json; return 429 '{"detail":"Demasiadas peticiones seguidas. Espera un minuto y vuelve a intentarlo."}'; }
+  location @down { default_type application/json; return 503 '{"detail":"El creador de rutas no responde. Vuelve a intentarlo en un momento."}'; }
+
+  location / {
+    limit_req zone=pages burst=60 nodelay;
+    limit_except GET { deny all; }
+    try_files $uri $uri/index.html =404;
+  }
+
+  # Docker's own DNS: the app may change its address when it is updated.
+  resolver 127.0.0.11 valid=10s;
+  set $app http://app:8000;
+  proxy_http_version 1.1;
+  proxy_set_header Host app;
+  proxy_set_header X-Forwarded-For "";
+  proxy_connect_timeout 3s;
+  proxy_read_timeout 15s;
+
+  location ~ ^/api/(plan|bend)$ {
+    limit_except POST { deny all; }
+    limit_req zone=calc burst=6 nodelay;
+    limit_conn mine 2;
+    limit_conn everyone 12;
+    client_max_body_size 3m;
+    client_body_buffer_size 256k;
+    proxy_read_timeout 55s;
+    proxy_pass $app;
+  }
+  location ~ ^/api/places(/at)?$ {
+    limit_except POST { deny all; }
+    limit_req zone=api burst=20 nodelay;
+    limit_req zone=search burst=20 nodelay;
+    proxy_pass $app;
+  }
+  location /api/ { return 404; }
+}
+map $uri $cache {
+  default "no-cache";
+  ~^/api/ "no-store";
+  ~^/assets/ "public, max-age=31536000, immutable";
+}

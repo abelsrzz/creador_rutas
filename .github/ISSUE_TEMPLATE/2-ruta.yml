@@ -1,0 +1,31 @@
+name: Una ruta mala
+description: Pasa por donde no debería, da un rodeo raro o no encuentra camino
+labels: [ruta]
+body:
+  - type: markdown
+    attributes:
+      value: "Esto es público: si la ruta sale de tu casa, repítela desde un sitio cercano antes de contarla."
+  - type: dropdown
+    id: sport
+    attributes:
+      label: Deporte
+      options: [Correr, Caminar, Senderismo, Bici carretera, Gravel, MTB]
+    validations: { required: true }
+  - type: input
+    id: where
+    attributes:
+      label: Dónde
+      description: Municipio y, si puedes, el camino o la carretera del problema.
+    validations: { required: true }
+  - type: input
+    id: options
+    attributes:
+      label: Opciones elegidas
+      placeholder: Circular, 10 km, minimizar desnivel, evitar tráfico
+    validations: { required: true }
+  - type: textarea
+    id: wrong
+    attributes:
+      label: Qué tiene de malo
+      description: Y por dónde irías tú. Ayuda una captura o el GPX.
+    validations: { required: true }

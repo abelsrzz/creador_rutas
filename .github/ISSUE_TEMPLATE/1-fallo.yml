@@ -1,0 +1,28 @@
+name: Algo no funciona
+description: Un error, un botón que no responde, un GPX que no se abre…
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: "Esto es público: no pongas la dirección de tu casa ni otros datos personales, tampoco en las capturas."
+  - type: textarea
+    id: what
+    attributes:
+      label: Qué ha pasado
+      description: Qué hiciste, qué esperabas y qué salió. Si apareció un mensaje de error, cópialo.
+    validations: { required: true }
+  - type: input
+    id: device
+    attributes:
+      label: Dispositivo y navegador
+      placeholder: iPhone con Safari, Windows con Firefox…
+    validations: { required: true }
+  - type: input
+    id: gpx
+    attributes:
+      label: Si falla el GPX, dónde lo has abierto
+      placeholder: Garmin Connect, Wahoo, Komoot…
+  - type: textarea
+    id: shots
+    attributes:
+      label: Capturas

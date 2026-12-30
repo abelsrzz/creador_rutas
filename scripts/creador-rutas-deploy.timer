@@ -1,0 +1,7 @@
+[Unit]
+Description=Looks for new versions of creador_rutas
+[Timer]
+OnBootSec=3min
+OnUnitInactiveSec=2min
+[Install]
+WantedBy=timers.target

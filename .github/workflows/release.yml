@@ -1,0 +1,75 @@
+# Each release: push the commit to `candidate`. If the whole suite passes it goes to `main`, and the server takes it
+# from there within a couple of minutes (scripts/creador-rutas-deploy). There are no secrets here.
+name: Release
+on:
+  push:
+    branches: [candidate]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  TZ: Europe/Madrid
+jobs:
+  server:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - uses: actions/setup-python@v7
+        with: { python-version: "3.13", cache: pip, cache-dependency-path: "requirements*.txt" }
+      - run: pip install -r requirements-dev.txt
+      - run: python -m pytest -q tests/test_app.py
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v7
+        with: { node-version: 24, cache: npm, cache-dependency-path: web/package-lock.json }
+      - run: npm ci --no-audit --no-fund
+        working-directory: web
+      - run: npm run build && npm test
+        working-directory: web
+  # The containers as in production; the engine, without a map.
+  stack:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - uses: actions/setup-python@v7
+        with: { python-version: "3.13", cache: pip, cache-dependency-path: "requirements*.txt" }
+      - uses: actions/setup-node@v7
+        with: { node-version: 24, cache: npm, cache-dependency-path: web/package-lock.json }
+      - run: pip install -r requirements-dev.txt
+      - run: npm ci --no-audit --no-fund && npx playwright install --with-deps chromium-headless-shell
+        working-directory: web
+      - run: scripts/test-stack.sh
+      - run: python -m pytest -q tests/stack
+      - run: npx playwright test --reporter=line
+        working-directory: web
+      - run: docker compose -p creador-rutas-test logs --tail 50
+        if: failure()
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with: { name: browser, path: web/test-results, retention-days: 7 }
+  main:
+    needs: [server, web, stack]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/candidate'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with: { fetch-depth: 0 }
+      # Only forward: an old commit is never put in production by accident.
+      - run: |
+          git fetch -q origin main
+          [ "$(git rev-parse origin/main)" = "$GITHUB_SHA" ] || git push origin "$GITHUB_SHA:refs/heads/main"

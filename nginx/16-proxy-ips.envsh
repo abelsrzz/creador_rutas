@@ -1,0 +1,7 @@
+# Sourced by the entrypoint of the image before the template. PROXY_IP can hold several addresses, separated by spaces.
+PROXY_REAL_IP="" PROXY_GEO=""
+for ip in $PROXY_IP; do
+  PROXY_REAL_IP="${PROXY_REAL_IP}set_real_ip_from $ip; "
+  PROXY_GEO="${PROXY_GEO}$ip 1; "
+done
+export PROXY_REAL_IP PROXY_GEO

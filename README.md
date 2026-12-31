@@ -23,7 +23,7 @@ docker compose build && docker compose up -d
 
 Cada archivo de `segments/` cubre 5° × 5°. Esos ocho son la península, Baleares, Canarias, Ceuta y Melilla, con partes de Portugal, Francia y el norte de África. Para renovar el mapa, descargarlos otra vez y reiniciar `brouter`.
 
-El proxy inverso (con HTTPS) apunta al puerto 18087 de `BIND_IP`. `PROXY_IP` es la dirección desde la que llega: cualquier otra se corta sin respuesta.
+El proxy inverso (con HTTPS) apunta al puerto 18087 de `BIND_IP`. `PROXY_IP` es la dirección desde la que llega (o varias, separadas por espacios): cualquier otra se corta sin respuesta.
 
 ## Seguridad
 

@@ -9,8 +9,9 @@ RUN VITE_CONTACT="$CONTACT" npm run build
 FROM nginx/nginx-unprivileged:stable-alpine AS nginx
 COPY nginx/nginx.conf /etc/nginx/nginx.conf
 COPY nginx/site.conf.template /etc/nginx/templates/
+COPY nginx/16-proxy-ips.envsh /docker-entrypoint.d/
 COPY --from=web /build/dist /srv/web
-ENV NGINX_ENVSUBST_OUTPUT_DIR=/tmp/conf NGINX_ENVSUBST_FILTER=^(DOMAIN|PROXY_IP)$
+ENV NGINX_ENVSUBST_OUTPUT_DIR=/tmp/conf NGINX_ENVSUBST_FILTER=^(DOMAIN|PROXY_REAL_IP|PROXY_GEO)$
 CMD ["nginx", "-g", "daemon off;"]
 
 FROM python:3.13-slim-bookworm AS app

@@ -45,7 +45,7 @@ def test_another_name_is_not_answered():
 
 def test_only_the_proxy_is_answered():
     """From another container, whatever it says about itself."""
-    got = subprocess.run(['docker', 'run', '--rm', '--network', 'creador-rutas-test_edge', 'nginxinc/nginx-unprivileged:stable-alpine', 'wget', '-qO-', '-T', '5',
+    got = subprocess.run(['docker', 'run', '--rm', '--network', 'creador-rutas-test_edge', 'nginx/nginx-unprivileged:stable-alpine', 'wget', '-qO-', '-T', '5',
                           '--header', 'Host: localhost', '--header', 'X-Forwarded-For: 127.0.0.1', 'http://web:8080/'], capture_output=True, text=True)
     assert got.returncode and 'Creador' not in got.stdout
 

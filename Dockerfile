@@ -6,7 +6,7 @@ COPY web ./
 ARG CONTACT=""
 RUN VITE_CONTACT="$CONTACT" npm run build
 
-FROM nginxinc/nginx-unprivileged:stable-alpine AS nginx
+FROM nginx/nginx-unprivileged:stable-alpine AS nginx
 COPY nginx/nginx.conf /etc/nginx/nginx.conf
 COPY nginx/site.conf.template /etc/nginx/templates/
 COPY --from=web /build/dist /srv/web
